@@ -202,6 +202,11 @@ export async function pruneDefaultVideos(
   const excess = settled.length - Math.max(0, keep - young);
   for (const name of settled.slice(0, Math.max(0, excess))) {
     await fs.promises.rm(path.join(directory, name), { force: true }).catch(() => undefined);
+    for (const file of entries) {
+      if (file.startsWith(name + '-') && /^[a-f0-9-]{36}\.wav$/.test(file.slice(name.length + 1))) {
+        await fs.promises.rm(path.join(directory, file), { force: true }).catch(() => undefined);
+      }
+    }
   }
 }
 

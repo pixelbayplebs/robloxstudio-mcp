@@ -1652,6 +1652,10 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
           type: 'number',
           description: 'action=record length; default 5000, max 30000.'
         },
+        audio: {
+          type: 'boolean',
+          description: 'Opt in on record/start for Windows x64 Studio process audio. Returns MP4 with sound and audio.path (WAV) on completion.'
+        },
         fps: {
           type: 'number',
           description: 'Frames per second, 1-60; default 30.'
