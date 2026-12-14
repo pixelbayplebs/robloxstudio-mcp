@@ -1,3 +1,14 @@
+## Fork extension — Studio audio
+
+On native Windows x64 (build 20348+), run `npm ci` and `npm run build` in this checkout.
+Use the local `packages/robloxstudio-mcp/dist/index.js` server with the existing Studio plugin.
+Set `audio: true` on `capture_video` record or start. After record or stop, `video.path` contains
+H.264 or MPEG-4 video with AAC and `audio.path` points to a stereo 48 kHz WAV.
+`audio.silent` reports all-zero PCM. WASAPI targets the window process and its descendants.
+There is no microphone or desktop fallback. Audio is off by default. Timing is approximate
+because callbacks and the first video frame arrive independently. Keep the optional
+loopback-capture package installed and use FFmpeg with AAC encoding.
+
 # Roblox Studio MCP
 
 Connect your coding agent directly to Roblox Studio. It can edit places, run Luau

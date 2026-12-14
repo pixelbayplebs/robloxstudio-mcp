@@ -35,5 +35,8 @@
     "ts-jest": "^29.1.1",
     "typescript": "^5.3.2",
     "ws": "^8.14.2"
+  },
+  "optionalDependencies": {
+    "loopback-capture": "5.0.0"
   }
 }

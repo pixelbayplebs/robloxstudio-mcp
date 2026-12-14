@@ -1639,18 +1639,22 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
   {
     name: 'capture_video',
     category: 'read',
-    description: 'Use to record the viewport as video to review motion such as cutscenes or animations, not repeated screenshots.',
+    description: 'Use to record viewport motion.',
     inputSchema: {
       type: 'object',
       properties: {
         action: {
           type: 'string',
           enum: ['record', 'start', 'stop', 'storyboard'],
-          description: 'record (default) waits duration_ms; start/stop wrap other calls.'
+          description: 'record (default) or start/stop around calls.'
         },
         duration_ms: {
           type: 'number',
           description: 'action=record length; default 5000, max 30000.'
+        },
+        audio: {
+          type: 'boolean',
+          description: 'Windows x64 record/start: Studio audio in MP4 + WAV.'
         },
         fps: {
           type: 'number',

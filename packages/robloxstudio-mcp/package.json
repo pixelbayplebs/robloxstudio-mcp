@@ -46,5 +46,8 @@
   },
   "devDependencies": {
     "@chrrxs/robloxstudio-mcp-core": "*"
+  },
+  "optionalDependencies": {
+    "loopback-capture": "5.0.0"
   }
 }

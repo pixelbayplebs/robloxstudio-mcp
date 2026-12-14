@@ -1,3 +1,4 @@
+import { AudioTimeline } from '../studio-audio.js';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -488,6 +489,12 @@ describe('capture_video tool', () => {
     return JSON.parse(result.content[0].text ?? '{}');
   }
 
+  test('audio is opt-in and only valid when starting a recording', async () => {
+    const { tools } = makeTools({});
+    await expect(tools.captureVideo({ audio: 'true' })).rejects.toThrow(/audio must be a boolean/);
+    await expect(tools.captureVideo({ action: 'stop', audio: true })).rejects.toThrow(/audio must be a boolean/);
+  });
+
   test('start locates the client viewport through markers, then stop returns the video and a storyboard', async () => {
     const { tools, backend, events, peers, markers } = makeTools({ playtest: true });
     const outputPath = path.join(outputDirectory, 'cutscene.mp4');
@@ -707,4 +714,17 @@ describe('capture_video tool', () => {
     await expect(tools.captureVideo({ action: 'record', input_path: 'x.mp4' })).rejects.toThrow(/input_path is only used with action="storyboard"/);
     await expect(tools.captureVideo({ action: 'start', output_path: 'clip.avi' })).rejects.toThrow(/ending in \.mp4/);
   });
+});
+
+test('process audio retains silent gaps and clips packets at the recording limit', () => {
+  const timeline = new AudioTimeline(100);
+  const packet = Buffer.alloc(1920, 1);
+  timeline.append(packet, 50);
+  timeline.append(packet, 59);
+  timeline.append(packet, 105);
+  expect(timeline.pcm.length).toBe(19200);
+  expect(timeline.pcm.subarray(0, 40 * 192)).toEqual(Buffer.alloc(40 * 192));
+  expect(timeline.pcm.subarray(40 * 192, 60 * 192)).toEqual(Buffer.alloc(20 * 192, 1));
+  expect(timeline.pcm[94 * 192]).toBe(0);
+  expect(timeline.pcm[99 * 192]).toBe(1);
 });

@@ -59,6 +59,7 @@ import {
   pruneDefaultVideos,
   videoRecordingUnsupportedReason,
 } from '../video-recorder.js';
+import { startStudioAudio } from '../studio-audio.js';
 import type { CaptureSource, MediaInfo, VideoRecorderBackend, VideoRecordingExit, VideoRecordingProcess } from '../video-recorder.js';
 import { analyzeMicroProfilerCapture } from '../micro-profiler/analysis.js';
 import {
@@ -195,6 +196,7 @@ const VIDEO_STORYBOARD_MAX_WIDTH = 1536;
 const VIDEO_START_GRACE_MS = 750;
 
 type ActiveVideoRecording = {
+  audio?: Awaited<ReturnType<typeof startStudioAudio>>;
   instanceId: string;
   targetRole: string;
   outputPath: string;
@@ -211,7 +213,7 @@ type ActiveVideoRecording = {
 
 type VideoViewportLocation =
   | {
-    success: true; windowId: number; x11Session?: HostWindowIdentity['x11Session']; source: CaptureSource;
+    success: true; windowId: number; processId: number; x11Session?: HostWindowIdentity['x11Session']; source: CaptureSource;
     rect: ViewportRect; frameWidth: number; frameHeight: number;
   }
   | { success: false; error: string };
@@ -7492,6 +7494,9 @@ export class RobloxStudioTools {
     if (!isVideoAction(action)) {
       throw new Error(`action must be one of ${VIDEO_ACTIONS.join(', ')}`);
     }
+    if (request.audio !== undefined && (typeof request.audio !== 'boolean' || action === 'stop' || action === 'storyboard')) {
+      throw new Error('audio must be a boolean on record or start');
+    }
     if (action === 'storyboard') return await this._videoStoryboard(request);
     for (const key of ['input_path', 'start_ms', 'end_ms']) {
       if (request[key] !== undefined) throw new Error(`${key} is only used with action="storyboard"`);
@@ -7518,7 +7523,7 @@ export class RobloxStudioTools {
       throw new Error('output_path must be a path ending in .mp4');
     }
 
-    const started = await this._startVideoRecording(instance_id, { fps, maxDurationMs, storyboardFrames, outputPath });
+    const started = await this._startVideoRecording(instance_id, { fps, maxDurationMs, storyboardFrames, outputPath, audio: request.audio === true });
     if (!started.ok) return this._textResult({ action, error: started.error });
     const { recording, width, height } = started;
 
@@ -7559,7 +7564,7 @@ export class RobloxStudioTools {
 
   private async _startVideoRecording(
     instance_id: string | undefined,
-    options: { fps: number; maxDurationMs: number; storyboardFrames: number; outputPath?: string },
+    options: { fps: number; maxDurationMs: number; storyboardFrames: number; outputPath?: string; audio: boolean },
   ): Promise<{ ok: true; recording: ActiveVideoRecording; width: number; height: number } | { ok: false; error: string }> {
     const unsupported = videoRecordingUnsupportedReason();
     if (unsupported) return { ok: false, error: unsupported };
@@ -7590,20 +7595,35 @@ export class RobloxStudioTools {
       );
       if (!located.success) return { ok: false, error: `Could not locate the Studio viewport: ${located.error}` };
 
-      const encoderProcess = this.videoRecorder.start({
-        ffmpegPath: probe.ffmpegPath,
-        encoder: probe.encoder,
-        source: located.source,
-        windowId: located.windowId,
-        x11Session: located.x11Session,
-        crop: located.rect,
-        frameWidth: located.frameWidth,
-        frameHeight: located.frameHeight,
-        fps: options.fps,
-        maxDurationMs: options.maxDurationMs,
-        outputPath,
-      });
+      let audio: ActiveVideoRecording['audio'];
+      if (options.audio) {
+        try {
+          audio = await startStudioAudio(located.processId, options.maxDurationMs);
+        } catch (error) {
+          return { ok: false, error: 'Could not start Studio audio: ' + errorMessage(error) };
+        }
+      }
+      let encoderProcess: VideoRecordingProcess;
+      try {
+        encoderProcess = this.videoRecorder.start({
+          ffmpegPath: probe.ffmpegPath,
+          encoder: probe.encoder,
+          source: located.source,
+          windowId: located.windowId,
+          x11Session: located.x11Session,
+          crop: located.rect,
+          frameWidth: located.frameWidth,
+          frameHeight: located.frameHeight,
+          fps: options.fps,
+          maxDurationMs: options.maxDurationMs,
+          outputPath,
+        });
+      } catch (error) {
+        audio?.stop();
+        throw error;
+      }
       const recording: ActiveVideoRecording = {
+        audio,
         instanceId,
         targetRole,
         outputPath,
@@ -7616,7 +7636,7 @@ export class RobloxStudioTools {
         startedAt: Date.now(),
         process: encoderProcess,
       };
-      void encoderProcess.done.then((exit) => { recording.exit = exit; });
+      void encoderProcess.done.then((exit) => { audio?.stop(); recording.exit = exit; });
       this.videoRecordings.set(instanceId, recording);
       // A rejected window handle or encoder fails within moments; report it now
       // rather than after the agent has played the whole scene.
@@ -7751,7 +7771,7 @@ export class RobloxStudioTools {
       hidden = await this._callViewportMarkers('hide', targetRole, instanceId, captureId);
     }
     if (hidden.error) return { success: false, error: `could not hide viewport markers: ${hidden.error}` };
-    if (identity && found) return { success: true, windowId: identity.windowId, x11Session: identity.x11Session, ...found };
+    if (identity && found) return { success: true, windowId: identity.windowId, processId: identity.processId, x11Session: identity.x11Session, ...found };
     if (failures.every((failure) => typeof failure === 'string')) {
       return { success: false, error: failures.join('; ') || 'no capture source is available' };
     }
@@ -7779,6 +7799,13 @@ export class RobloxStudioTools {
       info = await this.videoRecorder.mediaInfo(recording.ffmpegPath, recording.outputPath);
     } catch (error) {
       return this._textResult({ ...body, error: errorMessage(error) });
+    }
+    if (recording.audio) {
+      try {
+        body.audio = await recording.audio.finish(recording.ffmpegPath, recording.outputPath, info.durationSeconds);
+      } catch (error) {
+        body.error = 'Video saved without audio: ' + errorMessage(error);
+      }
     }
     const stats = await fs.promises.stat(recording.outputPath).catch(() => undefined);
     Object.assign(video, {
